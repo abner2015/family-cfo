@@ -204,6 +204,9 @@ python scripts/fcfo.py feishu resolve goals <id> --strategy local
 - 只允许回写 `goals` 与 `budgets`，且必须通过 Pydantic 校验；
 - 远端在上次同步后被修改 → `conflict`，禁止静默覆盖；先展示冲突再让用户选 `local/remote`；
 - 失败项写入 `sync_records`，本地账本不受影响；可直接重跑。
+- 交易明细按月份分表（`FamilyCFO_交易明细_YYYY-MM`），年度汇总单独写入，
+  避免飞书单表 2,000 行上限；本地兜底导出用 `python scripts/local_export.py`。
+- 可选渠道用 `--mark-optional <source> --reason "..."`，不会像缺失渠道那样阻塞关账。
 
 ### G. 备份与恢复
 

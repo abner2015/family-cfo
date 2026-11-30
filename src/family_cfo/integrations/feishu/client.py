@@ -10,6 +10,7 @@ Implements only the endpoints Family CFO needs, with:
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -17,7 +18,12 @@ from typing import Any, Callable
 import httpx
 
 from ...core.config import Settings
-from ...core.errors import FeishuApiError, FeishuAuthError, FeishuNotConfigured
+from ...core.errors import (
+    FeishuApiError,
+    FeishuAuthError,
+    FeishuError,
+    FeishuNotConfigured,
+)
 from ...core.logging import get_logger
 
 log = get_logger("feishu.client")
@@ -218,7 +224,9 @@ class FeishuClient:
             f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables",
             json={"table": {"name": name, "default_view_name": "全部", "fields": fields}},
         )
-        return payload.get("data", {}).get("table", {})
+        # 飞书建表响应: {"data": {"table_id": ..., "default_view_id": ..., "field_id_list": [...]}}
+        # 注意没有 data.table 这一层 (create_field 才有 data.field)
+        return payload.get("data", {})
 
     def list_fields(self, table_id: str) -> list[dict]:
         payload = self.request(
@@ -227,6 +235,77 @@ class FeishuClient:
             params={"page_size": 100},
         )
         return payload.get("data", {}).get("items", [])
+
+    # ---------------------------------------------------------------- views
+    def list_views(self, table_id: str) -> list[dict]:
+        payload = self.request(
+            "GET",
+            f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/views",
+            params={"page_size": 100},
+        )
+        return payload.get("data", {}).get("items", [])
+
+    def create_view(self, table_id: str, view_name: str, *, view_type: str = "grid") -> dict:
+        payload = self.request(
+            "POST",
+            f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/views",
+            json={"view_name": view_name, "view_type": view_type},
+        )
+        return payload.get("data", {}).get("view", {})
+
+    def delete_view(self, table_id: str, view_id: str) -> None:
+        self.request(
+            "DELETE",
+            f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/views/{view_id}",
+        )
+
+    def set_view_filter(
+        self,
+        table_id: str,
+        view_id: str,
+        field_name: str,
+        values: list[str],
+        *,
+        view_name: str | None = None,
+    ) -> None:
+        """Filter a view to rows whose ``field_name`` equals one of ``values``.
+
+        Three non-obvious requirements, each of which fails with a different
+        error code if violated:
+          * conditions must reference ``field_id`` (not ``field_name``),
+          * ``value`` must be a JSON *string* of the list, e.g. ``'["a"]'``
+            — passing a real list yields 9499, passing a bare string 1254001,
+          * the whole thing lives under ``property.filter_info``, not at the
+            top level of the body.
+        """
+        fields = {
+            f.get("field_name"): f.get("field_id") for f in self.list_fields(table_id)
+        }
+        field_id = fields.get(field_name)
+        if not field_id:
+            raise FeishuError(f"字段不存在: {field_name}")
+        body: dict = {
+            "property": {
+                "filter_info": {
+                    "conjunction": "and",
+                    "conditions": [
+                        {
+                            "field_id": field_id,
+                            "operator": "is",
+                            "value": json.dumps(values, ensure_ascii=False),
+                        }
+                    ],
+                },
+                "hidden_fields": None,
+            }
+        }
+        if view_name:
+            body["view_name"] = view_name
+        self.request(
+            "PATCH",
+            f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/views/{view_id}",
+            json=body,
+        )
 
     def create_field(self, table_id: str, field: dict) -> dict:
         payload = self.request(
@@ -288,6 +367,20 @@ class FeishuClient:
             "POST",
             f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/records/batch_create",
             json={"records": [{"fields": r} for r in records]},
+        )
+        return payload.get("data", {}).get("records", [])
+
+    def batch_update(self, table_id: str, records: list[dict]) -> list[dict]:
+        """Update up to 500 records in one call.
+
+        ``records`` items look like ``{"record_id": ..., "fields": {...}}``.
+        """
+        if len(records) > 500:
+            raise FeishuApiError("单次批量更新不能超过 500 条")
+        payload = self.request(
+            "POST",
+            f"/open-apis/bitable/v1/apps/{self.settings.feishu_app_token}/tables/{table_id}/records/batch_update",
+            json={"records": records},
         )
         return payload.get("data", {}).get("records", [])
 

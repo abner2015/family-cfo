@@ -218,3 +218,17 @@ def test_unreviewed_single_sided_transfer_blocks_close(session, settings, import
     with pytest.raises(SettlementError) as exc:
         service.close("2026-10")
     assert "单边转账" in str(exc.value)
+
+
+def test_optional_source_unblocks_with_reason(session, settings, import_fixture):
+    import_fixture("wechat_sample.csv")
+    Reconciler(session, settings, period="2026-10").run()
+    service = SettlementService(session, settings)
+    service.mark_source("2026-10", "alipay", status="optional", reason="本月不使用")
+    service.mark_source("2026-10", "bank", status="optional", reason="与微信重叠")
+    evaluation = service.evaluate("2026-10")
+    sources = {s["source"]: s["status"] for s in evaluation.expected_sources}
+    assert sources["alipay"] == "optional"
+    assert sources["bank"] == "optional"
+    item = next(i for i in evaluation.items if i.key == "sources_present")
+    assert item.passed is True

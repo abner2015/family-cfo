@@ -133,6 +133,21 @@ family-cfo ask "这个月教育支出多少"
 6. `family-cfo feishu sync --all`。
 
 详细步骤与错误码见 [`docs/feishu-setup.md`](docs/feishu-setup.md)。
+
+交易明细按月份分表（`FamilyCFO_交易明细_YYYY-MM`），并写入年度汇总/分类年度汇总，
+避免飞书免费版单表 2,000 行上限；可用本地兜底导出：
+
+```bash
+python scripts/local_export.py --check
+python scripts/local_export.py
+```
+
+没有数据的可选渠道可以标记为 optional，不阻塞关账：
+
+```bash
+family-cfo settle --month 2026-10 --mark-optional bank --reason "与微信账单重叠"
+```
+
 **没有凭证时不会假装连接成功**；测试使用 `MockFeishuServer` 走真实客户端路径。
 
 ## 7. 安装到 Hermes

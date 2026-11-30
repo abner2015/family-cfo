@@ -158,10 +158,10 @@ class SettlementService:
         reason: str,
         actor: str = "cli",
     ) -> Settlement:
-        if status not in {"expected", "missing"}:
-            raise ValidationError("status 只能是 expected 或 missing")
-        if status == "missing" and not reason.strip():
-            raise ValidationError("标记缺失渠道必须填写原因")
+        if status not in {"expected", "missing", "optional"}:
+            raise ValidationError("status 只能是 expected、missing 或 optional")
+        if status in {"missing", "optional"} and not reason.strip():
+            raise ValidationError("标记缺失/可选渠道必须填写原因")
         settlement = self.ensure(period)
         sources = self.expected_sources(period)
         found = False
@@ -216,7 +216,7 @@ class SettlementService:
 
         missing = []
         for item in sources:
-            if item["status"] == "missing":
+            if item["status"] in {"missing", "optional"}:
                 continue
             has_batch = any(
                 b.detected_platform == item["source"] and b.status in {"imported"}

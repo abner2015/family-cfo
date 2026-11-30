@@ -42,6 +42,14 @@ export FAMILY_CFO_FEISHU_APP_TOKEN=bascnxxxx
 | budgets | FamilyCFO_预算 | 预算项 | 双向（回写生成新版本） |
 | goals | FamilyCFO_目标 | 家庭目标 | 双向 |
 | monthly_reports | FamilyCFO_月度报告 | 月度指标 | 只推 |
+| annual_summaries | 数据表（默认共享） | 年度指标 | 只推 |
+| category_annual_summaries | 同上 | 分类年度结构 | 只推 |
+
+交易明细按 `YYYY-MM` 分表（`FamilyCFO_交易明细_2026-11`），`ensure-tables` 不会预先创建
+全部月份，而是在实际推送时按需创建/查找。免费版单表 2,000 行限制因此不会撞线。
+
+年度汇总默认复用已有空表 `数据表`（部分企业应用没有建表权限）；若你有建表权限，
+可在 `config/feishu_tables.yaml` 改成 `FamilyCFO_年度汇总` 等名称。
 
 ```bash
 family-cfo feishu status          # 先确认 connected=true
