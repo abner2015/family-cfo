@@ -26,7 +26,7 @@ from ..database.init import get_household
 from sqlalchemy.exc import IntegrityError
 from ..transactions.classify import RuleClassifier
 from ..transactions.service import TransactionService
-from ..assets.accounts import AccountService
+from ..assets.accounts import AccountResolution, AccountService
 from .alipay import AlipayAdapter
 from .bank import BankStatementAdapter
 from .base import AdapterResult, BillAdapter, RawTable, RowError
@@ -343,8 +343,11 @@ class ImportService:
         actor: str,
     ) -> ImportReport:
         accounts = AccountService(session, self.settings)
-        account = accounts.resolve(account_ref, platform=adapter.platform)
-        batch.account_id = account.id
+        explicit_account = (
+            accounts.resolve(account_ref, platform=adapter.platform) if account_ref else None
+        )
+        resolved_cache: dict[str, AccountResolution] = {}
+        used_accounts: dict[str, object] = {}
         tsvc = TransactionService(session, self.settings)
         classifier = RuleClassifier(session, household_id)
         report = ImportReport(
@@ -357,7 +360,7 @@ class ImportService:
             failed=len(adapter_result.errors),
             errors=list(adapter_result.errors),
             archive_path=batch.archive_path,
-            account_id=account.id,
+            account_id=explicit_account.id if explicit_account else None,
             warnings=list(adapter_result.warnings),
             meta=adapter_result.meta,
         )
@@ -365,9 +368,23 @@ class ImportService:
         imported_txns: list = []
 
         for draft in adapter_result.drafts:
+            if explicit_account is not None:
+                row_account = explicit_account
+            else:
+                hint_key = draft.account_hint or f"platform:{adapter.platform}"
+                resolution = resolved_cache.get(hint_key)
+                if resolution is None:
+                    resolution = accounts.resolve_hint(
+                        draft.account_hint, platform=adapter.platform
+                    )
+                    resolved_cache[hint_key] = resolution
+                row_account = resolution.account
+                if resolution.warning and resolution.warning not in report.warnings:
+                    report.warnings.append(resolution.warning)
+            used_accounts[row_account.id] = row_account
             try:
                 created = tsvc.create(
-                    account_id=account.id,
+                    account_id=row_account.id,
                     occurred_at=draft.occurred_at,
                     direction=draft.direction,
                     amount_minor=draft.amount_minor,
@@ -420,6 +437,17 @@ class ImportService:
                 pass
             else:
                 classifier.apply(created.transaction)
+
+        if len(used_accounts) == 1:
+            only_account = next(iter(used_accounts.values()))
+            batch.account_id = only_account.id
+            report.account_id = only_account.id
+        elif used_accounts:
+            batch.account_id = None
+            report.account_id = None
+            report.meta["accounts_used"] = [
+                {"id": a.id, "name": a.name} for a in used_accounts.values()
+            ]
 
         if periods:
             report.period = periods.most_common(1)[0][0]

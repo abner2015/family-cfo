@@ -41,10 +41,12 @@ erDiagram
 3. **交易归属**：`account_id` 必填；`payer_member_id` / `owner_member_id` / `beneficiary`
    分离“付款人 / 账户所有人 / 消费受益人”。
 4. **软删除**：`is_deleted` + `status=void`，审计日志保留 before/after。
-5. **估值历史**：`asset_valuations` 追加写；`assets.current_value_minor` 只向前推进。
-6. **预算版本**：`(household, period_type, period_start, version)` 唯一；旧版本 `superseded`。
-7. **结算**：`(household, period)` 唯一；`CLOSED` 后仅能通过 `reopen` 修改。
-8. **同步**：`(entity_type, entity_id, direction)` 唯一，保存 `payload_hash` 与
+5. **统计 vs 余额**：`stats_included` 只影响收支/预算/报告；`balance_included` 只影响账户余额推算。
+   银行清算行与重复交易两者都为 false，但原始记录保留。
+6. **估值历史**：`asset_valuations` 追加写；`assets.current_value_minor` 只向前推进。
+7. **预算版本**：`(household, period_type, period_start, version)` 唯一；旧版本 `superseded`。
+8. **结算**：`(household, period)` 唯一；`CLOSED` 后仅能通过 `reopen` 修改。
+9. **同步**：`(entity_type, entity_id, direction)` 唯一，保存 `payload_hash` 与
    `remote_record_id`，冲突时 `status=conflict`。
 
 ## 表清单（27）

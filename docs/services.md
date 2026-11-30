@@ -27,6 +27,19 @@ class BillAdapter(Protocol):
 
 新增平台只需实现协议并注册到 `ImportService.default_adapters()`。
 
+## 账户
+
+```python
+AccountService(session, settings)
+  .list() / .get(ref) / .create(...)
+  .resolve(ref=None, platform=None)
+  .resolve_hint(hint, platform=None)   # 微信/支付宝支付方式 -> 账户
+  .set_balance(ref, minor, as_of=..., source=...)
+  .computed_balance(account)           # 只计 balance_included=True
+```
+
+`resolve_hint` 会优先匹配卡号后四位、银行名称、唯一银行卡；无法唯一匹配时回退平台账户并返回 warning。
+
 ## 交易
 
 ```python

@@ -97,6 +97,8 @@ python scripts/fcfo.py --help          # 完整命令列表
    ```bash
    python scripts/fcfo.py import "<账单文件>" --dry-run
    ```
+   微信/支付宝账单里的“银行卡(1234)”会尝试归到对应银行卡账户；无法唯一匹配时回退到平台钱包并给出 warning。
+   也可用 `--account 银行卡` 强制整批归入某个账户。
 3. 正式导入（原始文件会只读归档到 `data/archive/`，重复文件按 SHA-256 跳过）：
    ```bash
    python scripts/fcfo.py import "<账单文件>" --platform auto

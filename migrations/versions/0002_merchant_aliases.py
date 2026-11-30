@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy import inspect
 
 revision = "0002_merchant_aliases"
 down_revision = "0001_initial"
@@ -21,7 +20,14 @@ def upgrade() -> None:
     # 0001 materialises the current metadata on a fresh database, which may
     # already include this table.  Keep the migration safe for both fresh and
     # existing (0001-only) databases.
-    if "merchant_aliases" in inspect(op.get_bind()).get_table_names():
+    bind = op.get_bind()
+    tables = {
+        row[0]
+        for row in bind.exec_driver_sql(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )
+    }
+    if "merchant_aliases" in tables:
         return
 
     op.create_table(

@@ -301,6 +301,10 @@ class Transaction(Base, TimestampMixin):
     is_shared: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default=TxnStatus.CONFIRMED, nullable=False)
     stats_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Whether this row moves the account balance.  A bank clearing row that
+    # mirrors a platform purchase is excluded here while still kept for audit;
+    # transfers/reversals keep their own semantics.
+    balance_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     review_reason: Mapped[str | None] = mapped_column(String(40))
     dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
     duplicate_of_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id"))

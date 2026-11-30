@@ -384,3 +384,73 @@ def test_overlapping_exports_are_incremental(importer: ImportService, settings, 
     assert two.imported == 1
     assert two.duplicates == 1
     assert len(list(session.scalars(select(Transaction)))) == 3
+
+
+def test_wechat_card_hint_routes_to_matching_bank_account(importer: ImportService, settings, session):
+    from family_cfo.assets.accounts import AccountService
+
+    accounts = AccountService(session, settings)
+    bank = accounts.create(
+        name="招商银行卡", account_type="bank", last4="1234", platform="bank"
+    )
+    session.commit()
+    content = "\n".join(
+        [
+            "微信支付账单明细",
+            "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注",
+            "2026-10-01 10:00:00,商户消费,测试商户,商品,支出,¥100.00,招商银行(1234),支付成功,CARD1,,",
+        ]
+    )
+    path = settings.data_dir / "wechat_card.csv"
+    path.write_text(content, encoding="utf-8")
+    importer.import_file(path)
+    txn = session.scalar(select(Transaction).where(Transaction.external_id == "CARD1"))
+    assert txn.account_id == bank.id
+
+
+def test_clearing_row_moves_platform_txn_and_does_not_double_deduct(importer: ImportService, settings, session):
+    from family_cfo.assets.accounts import AccountService
+    from family_cfo.transactions.reconcile import Reconciler
+
+    accounts = AccountService(session, settings)
+    bank = accounts.create(name="招商银行卡", account_type="bank", last4="1234")
+    session.commit()
+    wechat = "\n".join(
+        [
+            "微信支付账单明细",
+            "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注",
+            "2026-10-01 10:00:00,商户消费,测试商户,商品,支出,¥100.00,招商银行(1234),支付成功,CARD2,,",
+        ]
+    )
+    bank_csv = "\n".join(
+        [
+            "交易日期,交易时间,摘要,对方户名,收入金额,支出金额,余额,交易流水号,币种",
+            "2026-10-01,10:01:00,快捷支付,财付通-测试商户,,100.00,0,BK2,CNY",
+        ]
+    )
+    p1 = settings.data_dir / "wechat_card2.csv"
+    p1.write_text(wechat, encoding="utf-8")
+    p2 = settings.data_dir / "bank_card2.csv"
+    p2.write_text(bank_csv, encoding="utf-8")
+    importer.import_file(p1)
+    importer.import_file(p2, account=bank.id)
+    platform = session.scalar(select(Transaction).where(Transaction.external_id == "CARD2"))
+    clearing = session.scalar(select(Transaction).where(Transaction.external_id == "BK2"))
+    Reconciler(session, settings, period="2026-10").run()
+    session.refresh(clearing)
+    assert clearing.balance_included is False
+    assert clearing.stats_included is False
+    assert platform.account_id == bank.id
+    assert accounts.computed_balance(bank) == -10000
+
+
+def test_account_hint_falls_back_with_warning_when_ambiguous(importer: ImportService, settings, session):
+    from family_cfo.assets.accounts import AccountService
+
+    accounts = AccountService(session, settings)
+    accounts.create(name="招行卡", account_type="bank", last4="1111")
+    accounts.create(name="工行卡", account_type="bank", last4="2222")
+    session.commit()
+    resolution = accounts.resolve_hint("微信-招商银行9999", platform="wechat")
+    assert resolution.account.name == "微信零钱"
+    assert resolution.warning is not None

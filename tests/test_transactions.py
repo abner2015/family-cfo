@@ -94,6 +94,7 @@ def test_same_platform_dedupe_flags_second_transaction(session, settings):
     assert second.transaction.duplicate_of_id == first.transaction.id
     assert second.transaction.status == "pending_review"
     assert second.transaction.stats_included is False
+    assert second.transaction.balance_included is False
     # Nothing is deleted: the user decides.
     assert len(list(session.scalars(select(Transaction)))) == 2
 
@@ -537,3 +538,20 @@ def test_merchant_alias_category_beats_keyword_rule(session, settings):
     result = RuleClassifier(session, svc.household_id).apply(txn)
     assert result.category_id == other.id
     assert result.reason.startswith("merchant_alias:")
+
+
+def test_balance_calculation_ignores_duplicate_and_deleted_rows(session, settings):
+    from family_cfo.assets.accounts import AccountService
+
+    account = _account(session, settings)
+    first = _create(session, settings, external_id="BAL1", amount_minor=10000).transaction
+    second = _create(session, settings, external_id="BAL2", amount_minor=10000).transaction
+    assert second.balance_included is False
+    accounts = AccountService(session, settings)
+    assert accounts.computed_balance(account) == -10000
+
+    TransactionService(session, settings).soft_delete(first.id, reason="测试")
+    assert accounts.computed_balance(account) == 0
+
+    TransactionService(session, settings).restore(first.id)
+    assert accounts.computed_balance(account) == -10000

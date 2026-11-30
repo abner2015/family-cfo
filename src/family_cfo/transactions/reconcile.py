@@ -160,6 +160,7 @@ class Reconciler:
                         )
                     dup.duplicate_of_id = keep.id
                     dup.stats_included = False
+                    dup.balance_included = False
                     dup.status = TxnStatus.PENDING_REVIEW
                     dup.review_reason = REVIEW_DUPLICATE
                     flagged += 1
@@ -236,8 +237,14 @@ class Reconciler:
                     continue
                 bank.duplicate_of_id = platform.id
                 bank.stats_included = False
+                bank.balance_included = False
                 bank.status = TxnStatus.PENDING_REVIEW
                 bank.review_reason = REVIEW_PLATFORM_CLEARING
+                # The platform purchase was funded by this bank/card account.
+                # Move the counted row to the account the money actually left,
+                # so the clearing row can be excluded from the balance too.
+                if platform.account_id != bank.account_id:
+                    platform.account_id = bank.account_id
                 flagged += 1
                 break
         if flagged:
@@ -467,9 +474,11 @@ class Reconciler:
             txn.status = TxnStatus.CONFIRMED
             txn.review_reason = None
             txn.stats_included = True
+            txn.balance_included = True
         else:
             txn.status = TxnStatus.VOID
             txn.stats_included = False
+            txn.balance_included = False
             txn.review_reason = REVIEW_DUPLICATE
         record_audit(
             self.session,

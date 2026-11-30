@@ -291,7 +291,7 @@ def run_integrity_checks(session: Session, household_id: str, *, period: str | N
                                          ELSE -amount_minor END), 0)
                 FROM transactions
                 WHERE account_id = :account_id AND is_deleted = 0
-                  AND status != 'void'
+                  AND status != 'void' AND balance_included = 1
                 """
             ),
             {"account_id": account.id},

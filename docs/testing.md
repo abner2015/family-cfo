@@ -41,6 +41,9 @@ pytest -q -k "settle or refund"
 | 29 | 人工修正交易类型 | `test_transactions.py::test_retype_transfer_to_expense_is_counted` |
 | 30 | 关账前单边转账审核 | `test_settlement.py::test_mark_missing_requires_reason_and_unblocks` |
 | 31 | 商户归一化/别名学习 | `test_transactions.py::test_merchant_normalization_handles_platforms_and_branches` |
+| 32 | 银行卡支付方式自动归户 | `test_importers.py::test_wechat_card_hint_routes_to_matching_bank_account` |
+| 33 | 清算行不重复扣减余额 | `test_importers.py::test_clearing_row_moves_platform_txn_and_does_not_double_deduct` |
+| 34 | 账户余额忽略重复/删除 | `test_transactions.py::test_balance_calculation_ignores_duplicate_and_deleted_rows` |
 
 ## 测试数据
 

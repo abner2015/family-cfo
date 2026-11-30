@@ -70,7 +70,7 @@ def test_initialize_creates_schema_and_seed_data(db: Database, settings):
 def test_schema_version_recorded(db: Database):
     with db.session() as session:
         row = session.get(SystemConfig, "schema_version")
-        assert row.value == "2"
+        assert row.value == "3"
 
 
 def test_foreign_keys_enforced(db: Database):
@@ -218,7 +218,7 @@ def test_duplicate_account_name_rejected(db: Database, settings):
 def test_alembic_revision_is_stamped(db: Database):
     with db.engine.connect() as conn:
         row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchall()
-    assert row == [("0002_merchant_aliases",)]
+    assert row == [("0003_balance_included",)]
 
 
 def test_sqlite_pragmas_are_enabled(db: Database):
@@ -245,4 +245,4 @@ def test_migration_0002_adds_merchant_aliases_to_existing_db(db: Database):
     run_migrations(db)
     assert "merchant_aliases" in inspect(db.engine).get_table_names()
     with db.engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002_merchant_aliases"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003_balance_included"

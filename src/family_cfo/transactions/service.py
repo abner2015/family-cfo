@@ -125,8 +125,10 @@ class TransactionService:
         if txn_type not in {t.value for t in TxnType}:
             raise ValidationError(f"非法交易类型: {txn_type}")
         stats_included = True
+        balance_included = True
         if txn_type == TxnType.REVERSAL:
             stats_included = False
+            balance_included = False
             if status == TxnStatus.CONFIRMED:
                 status = TxnStatus.PENDING_REVIEW
             review_reason = review_reason or "reversal_unlinked"
@@ -194,6 +196,7 @@ class TransactionService:
             status = TxnStatus.PENDING_REVIEW
             review_reason = review_reason or REVIEW_DUPLICATE
             stats_included = False
+            balance_included = False
 
         txn = Transaction(
             id=new_id("txn"),
@@ -219,6 +222,7 @@ class TransactionService:
             is_shared=is_shared,
             status=status,
             stats_included=stats_included,
+            balance_included=balance_included,
             review_reason=review_reason,
             dedupe_key=key,
             duplicate_of_id=candidate.id if duplicate else None,
@@ -309,6 +313,8 @@ class TransactionService:
             "account_id": txn.account_id,
             "source_platform": txn.source_platform,
             "status": txn.status,
+            "stats_included": txn.stats_included,
+            "balance_included": txn.balance_included,
             "review_reason": txn.review_reason,
             "is_shared": txn.is_shared,
             "notes": txn.notes,
@@ -435,6 +441,7 @@ class TransactionService:
         if stats_included is None:
             stats_included = txn_type not in NON_FLOW_TYPES
         txn.stats_included = stats_included
+        txn.balance_included = txn_type != TxnType.REVERSAL
         txn.status = TxnStatus.CONFIRMED if stats_included else txn.status
         if txn.status == TxnStatus.PENDING_REVIEW:
             txn.status = TxnStatus.CONFIRMED
@@ -489,7 +496,9 @@ class TransactionService:
         before = self.to_dict(txn)
         txn.is_deleted = True
         txn.stats_included = False
+        txn.balance_included = False
         txn.status = TxnStatus.VOID
+        self.session.flush()
         record_audit(
             self.session,
             household_id=self.household_id,
@@ -510,6 +519,8 @@ class TransactionService:
         txn.is_deleted = False
         txn.status = TxnStatus.CONFIRMED
         txn.stats_included = True
+        txn.balance_included = True
+        self.session.flush()
         record_audit(
             self.session,
             household_id=self.household_id,
