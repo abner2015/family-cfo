@@ -33,6 +33,7 @@ REQUIRED_TABLES = {
     "transactions",
     "transaction_categories",
     "category_rules",
+    "merchant_aliases",
     "transfer_matches",
     "refunds",
     "assets",
@@ -69,7 +70,7 @@ def test_initialize_creates_schema_and_seed_data(db: Database, settings):
 def test_schema_version_recorded(db: Database):
     with db.session() as session:
         row = session.get(SystemConfig, "schema_version")
-        assert row.value == "1"
+        assert row.value == "2"
 
 
 def test_foreign_keys_enforced(db: Database):
@@ -217,7 +218,7 @@ def test_duplicate_account_name_rejected(db: Database, settings):
 def test_alembic_revision_is_stamped(db: Database):
     with db.engine.connect() as conn:
         row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchall()
-    assert row == [("0001_initial",)]
+    assert row == [("0002_merchant_aliases",)]
 
 
 def test_sqlite_pragmas_are_enabled(db: Database):
@@ -231,3 +232,17 @@ def test_data_directories_are_private(settings):
     settings.ensure_dirs()
     for path in (settings.data_dir, settings.archive_dir, settings.backups_dir):
         assert path.stat().st_mode & 0o777 == 0o700
+
+
+def test_migration_0002_adds_merchant_aliases_to_existing_db(db: Database):
+    from sqlalchemy import inspect, text
+
+    from family_cfo.database.migrate import run_migrations
+
+    with db.engine.begin() as conn:
+        conn.execute(text("DROP TABLE merchant_aliases"))
+        conn.execute(text("UPDATE alembic_version SET version_num='0001_initial'"))
+    run_migrations(db)
+    assert "merchant_aliases" in inspect(db.engine).get_table_names()
+    with db.engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002_merchant_aliases"

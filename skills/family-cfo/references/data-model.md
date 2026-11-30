@@ -47,10 +47,11 @@ erDiagram
 8. **同步**：`(entity_type, entity_id, direction)` 唯一，保存 `payload_hash` 与
    `remote_record_id`，冲突时 `status=conflict`。
 
-## 表清单（26）
+## 表清单（27）
 
 `households`, `family_members`, `accounts`, `import_batches`, `raw_transactions`,
-`transactions`, `transaction_categories`, `category_rules`, `transfer_matches`,
+`transactions`, `transaction_categories`, `category_rules`, `merchant_aliases`,
+`transfer_matches`,
 `refunds`, `assets`, `asset_valuations`, `liabilities`, `liability_payments`,
 `budgets`, `budget_items`, `investment_products`, `investment_transactions`,
 `investment_positions`, `financial_goals`, `financial_snapshots`, `sync_records`,

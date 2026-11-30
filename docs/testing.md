@@ -40,6 +40,7 @@ pytest -q -k "settle or refund"
 | 28 | 银行清算行去重 | `test_transactions.py::test_bank_platform_clearing_is_flagged_not_double_counted` |
 | 29 | 人工修正交易类型 | `test_transactions.py::test_retype_transfer_to_expense_is_counted` |
 | 30 | 关账前单边转账审核 | `test_settlement.py::test_mark_missing_requires_reason_and_unblocks` |
+| 31 | 商户归一化/别名学习 | `test_transactions.py::test_merchant_normalization_handles_platforms_and_branches` |
 
 ## 测试数据
 

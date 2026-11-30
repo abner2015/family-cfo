@@ -29,6 +29,7 @@ from ..database.audit import record_audit
 from ..database.models import Transaction, TransactionCategory
 from ..database.init import get_household
 from .classify import RuleClassifier
+from .merchants import learn_alias
 
 _WS_RE = re.compile(r"\s+")
 _NON_WORD_RE = re.compile(r"[^\w\u4e00-\u9fff]+")
@@ -314,12 +315,52 @@ class TransactionService:
         }
 
     # ------------------------------------------------------------------ mutate
+    def learn_merchant(
+        self,
+        raw: str | None,
+        *,
+        category_id: str | None = None,
+        canonical: str | None = None,
+        actor: str = "cli",
+    ):
+        alias, created = learn_alias(
+            self.session,
+            self.household_id,
+            raw,
+            category_id=category_id,
+            canonical=canonical,
+            source=actor,
+        )
+        if alias is not None:
+            category = (
+                self.session.get(TransactionCategory, alias.category_id)
+                if alias.category_id
+                else None
+            )
+            record_audit(
+                self.session,
+                household_id=self.household_id,
+                action="create" if created else "update",
+                entity_type="merchant_alias",
+                entity_id=alias.id,
+                before=None,
+                after={
+                    "pattern": alias.pattern,
+                    "canonical": alias.canonical_name,
+                    "category": category.slug if category else None,
+                },
+                detail=f"merchant:{raw}",
+                actor=actor,
+            )
+        return alias
+
     def categorize(
         self,
         txn_id: str,
         category_id: str,
         *,
         create_rule: bool = False,
+        learn_merchant: bool = True,
         actor: str = "cli",
     ) -> Transaction:
         txn = self.get(txn_id)
@@ -331,7 +372,9 @@ class TransactionService:
         if txn.status == TxnStatus.PENDING_REVIEW and txn.review_reason == REVIEW_UNCATEGORIZED:
             txn.status = TxnStatus.CONFIRMED
             txn.review_reason = None
-        txn.stats_included = True
+        txn.stats_included = (
+            txn.txn_type not in NON_FLOW_TYPES and txn.txn_type != TxnType.REVERSAL
+        )
         if create_rule:
             self.add_rule(
                 pattern=(txn.counterparty or txn.description or "")[:500],
@@ -339,6 +382,16 @@ class TransactionService:
                 priority=50,
                 created_by=actor,
                 match_type="keyword",
+            )
+        if (
+            learn_merchant
+            and txn.txn_type not in NON_FLOW_TYPES
+            and category.kind != CategoryKind.TRANSFER
+        ):
+            self.learn_merchant(
+                txn.counterparty or txn.description,
+                category_id=category.id,
+                actor=actor,
             )
         record_audit(
             self.session,

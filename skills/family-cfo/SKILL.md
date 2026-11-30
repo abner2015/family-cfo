@@ -118,7 +118,9 @@ python scripts/fcfo.py tx list --month last --review
 
 - 重复候选：`tx resolve <id> --distinct`（确认是两笔）或 `--duplicate`（作废该笔）。
   跨平台重复只在金额、日期、商户均相似时标记，**从不自动删除**。
-- 未分类：`tx fix <id> --category 餐饮`；若用户希望以后自动处理，加 `--rule` 沉淀关键词规则。
+- 未分类：`tx fix <id> --category 餐饮`；默认会同时学习商户别名，后续同商户自动分类。
+  不想学习时加 `--no-learn`；需要更细的关键词规则时加 `--rule`。
+- 查看已学习商户：`merchant list`；手工调整：`merchant add "财付通-美团外卖（上海店）" --alias 美团外卖 --category 餐饮`。
 - 自定义分类：`category add 宠物 --kind expense --keyword 猫粮 --keyword 宠物医院`，
   之后可由关键词规则自动命中。
 - 退款：对账会自动把入账退款关联到 90 天内同商户/同金额的支出；未关联项需人工确认。

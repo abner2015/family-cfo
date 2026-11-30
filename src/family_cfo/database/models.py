@@ -238,6 +238,37 @@ class CategoryRule(Base, TimestampMixin):
 # ---------------------------------------------------------------------------
 # Transactions
 # ---------------------------------------------------------------------------
+class MerchantAlias(Base, TimestampMixin):
+    """Learned merchant normalization / category mapping.
+
+    ``pattern`` is the normalized raw merchant text (platform prefixes and
+    branch suffixes stripped); ``canonical_name`` is the display/grouping name;
+    an optional category makes future transactions from this merchant
+    auto-classify after one user correction.
+    """
+
+    __tablename__ = "merchant_aliases"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    household_id: Mapped[str] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    pattern: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    category_id: Mapped[str | None] = mapped_column(
+        ForeignKey("transaction_categories.id"), index=True
+    )
+    raw_example: Mapped[str | None] = mapped_column(String(255))
+    source: Mapped[str] = mapped_column(String(20), default="manual", nullable=False)
+    hit_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("household_id", "pattern"),
+        Index("ix_merchant_alias_household_canonical", "household_id", "canonical_name"),
+    )
+
+
 class Transaction(Base, TimestampMixin):
     __tablename__ = "transactions"
 

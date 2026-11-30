@@ -10,7 +10,7 @@
 | 家庭 | `households`, `family_members` |
 | 账户 | `accounts` |
 | 导入 | `import_batches`, `raw_transactions` |
-| 交易 | `transactions`, `transaction_categories`, `category_rules` |
+| 交易 | `transactions`, `transaction_categories`, `category_rules`, `merchant_aliases` |
 | 对账 | `transfer_matches`, `refunds` |
 | 资产 | `assets`, `asset_valuations` |
 | 负债 | `liabilities`, `liability_payments` |

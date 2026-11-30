@@ -196,6 +196,7 @@ def test_every_cli_command_exposes_help(tmp_path):
     ]
     groups = {
         "tx": ["list", "fix", "retype", "delete", "restore", "resolve"],
+        "merchant": ["list", "add", "resolve"],
         "category": ["add", "list"],
         "account": ["list", "add", "balance"],
         "asset": ["list", "add", "value", "history", "review"],
@@ -315,3 +316,21 @@ def test_cli_end_to_end_mutations(cli):
     assert cli("backup", "prune", "--keep", "5").exit_code == 0
     assert cli("automation", "list").exit_code == 0
     assert cli("automation", "run", "weekly_summary").exit_code == 0
+
+
+def test_cli_merchant_alias_learning(cli):
+    assert cli("init").exit_code == 0
+    added = cli("--json", "merchant", "add", "财付通-美团外卖（上海店）",
+                "--alias", "美团外卖", "--category", "餐饮")
+    assert added.exit_code == 0, added.output
+    payload = json.loads(added.output)
+    assert payload["pattern"] == "美团外卖"
+    listed = cli("--json", "merchant", "list")
+    assert listed.exit_code == 0
+    rows = json.loads(listed.output)
+    assert any(row["pattern"] == "美团外卖" for row in rows)
+    resolved = cli("--json", "merchant", "resolve", "美团外卖-北京店")
+    assert resolved.exit_code == 0
+    info = json.loads(resolved.output)
+    assert info["canonical"] == "美团外卖"
+    assert info["category"] == "餐饮"

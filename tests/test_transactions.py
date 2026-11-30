@@ -456,3 +456,84 @@ def test_credit_card_clearing_row_does_not_double_count(session, settings):
     assert result.clearing_flagged == 1
     assert clearing.stats_included is False
     assert platform.stats_included is True
+
+
+def test_merchant_normalization_handles_platforms_and_branches():
+    from family_cfo.transactions.merchants import is_learnable_merchant, normalize_merchant
+
+    assert normalize_merchant("财付通-美团外卖（上海店）") == "美团外卖"
+    assert normalize_merchant("微信支付-星巴克咖啡(国贸店)") == "星巴克咖啡"
+    assert normalize_merchant("支付宝-京东商城") == "京东商城"
+    assert normalize_merchant("7-11便利店") == "711便利店"
+    assert normalize_merchant("商户") == "商户"
+    assert not is_learnable_merchant("商户")
+    assert not is_learnable_merchant("微信支付")
+    assert is_learnable_merchant("美团外卖")
+
+
+def test_fixing_category_learns_merchant_for_future_rows(session, settings):
+    from family_cfo.database.models import MerchantAlias, TransactionCategory
+    from family_cfo.transactions.classify import RuleClassifier
+
+    food = session.scalar(select(TransactionCategory).where(TransactionCategory.slug == "food"))
+    first = _create(
+        session, settings, counterparty="财付通-美团外卖（上海店）",
+        description="外卖", external_id="M1",
+    ).transaction
+    TransactionService(session, settings).categorize(first.id, food.id)
+    alias = session.scalar(select(MerchantAlias))
+    assert alias is not None
+    assert alias.pattern == "美团外卖"
+    assert alias.canonical_name == "美团外卖"
+    assert alias.category_id == food.id
+
+    second = _create(
+        session, settings, counterparty="美团外卖-北京店",
+        description="外卖", external_id="M2",
+    ).transaction
+    result = RuleClassifier(session, TransactionService(session, settings).household_id).apply(second)
+    assert result.category_id == food.id
+    assert result.reason.startswith("merchant_alias:")
+    assert second.status == "confirmed"
+    assert alias.hit_count >= 1
+
+
+def test_generic_merchant_is_not_learned(session, settings):
+    from family_cfo.database.models import MerchantAlias, TransactionCategory
+
+    food = session.scalar(select(TransactionCategory).where(TransactionCategory.slug == "food"))
+    txn = _create(session, settings, counterparty="商户", description="消费").transaction
+    TransactionService(session, settings).categorize(txn.id, food.id)
+    assert session.scalar(select(MerchantAlias)) is None
+
+
+def test_alias_canonical_text_helps_keyword_classification(session, settings):
+    from family_cfo.transactions.classify import RuleClassifier
+
+    svc = TransactionService(session, settings)
+    svc.learn_merchant("星巴克咖啡(国贸店)", canonical="星巴克")
+    txn = _create(
+        session, settings, counterparty="星巴克咖啡(王府井店)", description="咖啡",
+        external_id="SB1",
+    ).transaction
+    result = RuleClassifier(session, svc.household_id).apply(txn)
+    assert result.category_slug == "food"
+    assert result.reason.startswith(("keyword:", "rule:"))
+
+
+def test_merchant_alias_category_beats_keyword_rule(session, settings):
+    from family_cfo.database.models import TransactionCategory
+    from family_cfo.transactions.classify import RuleClassifier
+
+    other = session.scalar(
+        select(TransactionCategory).where(TransactionCategory.slug == "other_expense")
+    )
+    svc = TransactionService(session, settings)
+    svc.learn_merchant("星巴克", category_id=other.id)
+    txn = _create(
+        session, settings, counterparty="星巴克(国贸店)", description="咖啡",
+        external_id="SB2",
+    ).transaction
+    result = RuleClassifier(session, svc.household_id).apply(txn)
+    assert result.category_id == other.id
+    assert result.reason.startswith("merchant_alias:")

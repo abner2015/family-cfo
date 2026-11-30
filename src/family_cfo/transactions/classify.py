@@ -23,7 +23,8 @@ from ..core.constants import (
     TxnStatus,
     TxnType,
 )
-from ..database.models import CategoryRule, Transaction, TransactionCategory
+from ..database.models import CategoryRule, MerchantAlias, Transaction, TransactionCategory
+from .merchants import find_alias
 
 INTERNAL_TYPE_CATEGORY = {
     TxnType.TRANSFER: "internal_transfer",
@@ -73,6 +74,14 @@ class RuleClassifier:
             )
         }
         self.by_slug = {c.slug: c for c in self.categories.values()}
+        self.aliases = list(
+            session.scalars(
+                select(MerchantAlias).where(
+                    MerchantAlias.household_id == household_id,
+                    MerchantAlias.is_active.is_(True),
+                )
+            )
+        )
 
     # ------------------------------------------------------------------ public
     def classify(self, txn: Transaction) -> Classification:
@@ -90,8 +99,22 @@ class RuleClassifier:
             if cat is not None:
                 return Classification(cat.id, 10000, "internal_flow", cat.slug)
 
+        alias = find_alias(
+            self.session, self.household_id, txn.counterparty or txn.description,
+            aliases=self.aliases,
+        )
+        extra_text = ""
+        if alias is not None:
+            alias.hit_count += 1
+            extra_text = alias.canonical_name
+            category = self.categories.get(alias.category_id) if alias.category_id else None
+            if category is not None and self._alias_category_applies(category, txn):
+                return Classification(
+                    category.id, 9000, f"merchant_alias:{alias.canonical_name}", category.slug
+                )
+
         for rule in self.rules:
-            if not self._rule_applies(rule, txn):
+            if not self._rule_applies(rule, txn, extra=extra_text):
                 continue
             category = self.categories.get(rule.category_id)
             if category is None:
@@ -99,7 +122,7 @@ class RuleClassifier:
             rule.hit_count += 1
             return Classification(category.id, 8000, f"rule:{rule.id}", category.slug)
 
-        keyword_match = self._keyword_match(txn)
+        keyword_match = self._keyword_match(txn, extra=extra_text)
         if keyword_match is not None:
             category, keyword = keyword_match
             return Classification(category.id, 6000, f"keyword:{keyword}", category.slug)
@@ -121,7 +144,18 @@ class RuleClassifier:
         return result
 
     # ----------------------------------------------------------------- helpers
-    def _rule_applies(self, rule: CategoryRule, txn: Transaction) -> bool:
+    def _alias_category_applies(
+        self, category: TransactionCategory, txn: Transaction
+    ) -> bool:
+        if txn.direction == "inflow" and category.kind == CategoryKind.EXPENSE:
+            return False
+        if txn.direction == "outflow" and category.kind == CategoryKind.INCOME:
+            return False
+        if category.kind == CategoryKind.TRANSFER and txn.txn_type not in NON_FLOW_TYPES:
+            return False
+        return True
+
+    def _rule_applies(self, rule: CategoryRule, txn: Transaction, *, extra: str = "") -> bool:
         if rule.direction and rule.direction != txn.direction:
             return False
         if rule.txn_type and rule.txn_type != txn.txn_type:
@@ -132,7 +166,7 @@ class RuleClassifier:
             return False
         if rule.max_amount_minor is not None and txn.amount_minor > rule.max_amount_minor:
             return False
-        text = _text_of(txn)
+        text = f"{_text_of(txn)} {extra}".strip()
         if rule.match_type == RuleMatchType.KEYWORD:
             return rule.pattern.strip().lower() in text
         if rule.match_type == RuleMatchType.COUNTERPARTY:
@@ -147,8 +181,10 @@ class RuleClassifier:
             return True
         return False
 
-    def _keyword_match(self, txn: Transaction) -> tuple[TransactionCategory, str] | None:
-        text = _text_of(txn)
+    def _keyword_match(
+        self, txn: Transaction, *, extra: str = ""
+    ) -> tuple[TransactionCategory, str] | None:
+        text = f"{_text_of(txn)} {extra}".strip()
         if not text:
             return None
         if txn.txn_type in EXPENSE_TYPES or txn.txn_type in {TxnType.INCOME, TxnType.REFUND}:

@@ -24,7 +24,7 @@ from .models import (
 
 log = get_logger("db.init")
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 # slug, name, kind, essential, sort, keywords
 DEFAULT_CATEGORIES: list[tuple[str, str, str, bool, int, list[str]]] = [

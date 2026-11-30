@@ -17,6 +17,7 @@ ID_PREFIXES = {
     "txn": "txn",
     "category": "cat",
     "rule": "rule",
+    "merchant_alias": "mal",
     "transfer": "tfm",
     "refund": "rfd",
     "asset": "ast",

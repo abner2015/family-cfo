@@ -59,6 +59,7 @@ from .reports.annual import save_annual
 from .reports.excel import export_annual, export_monthly
 from .reports.monthly import save_monthly
 from .transactions.nlp import parse_entry
+from .transactions.merchants import find_alias, list_aliases, normalize_merchant
 from .transactions.reconcile import Reconciler
 from .transactions.service import TransactionService
 
@@ -69,6 +70,7 @@ app = typer.Typer(
     add_completion=False,
 )
 tx_app = typer.Typer(help="交易查询与修正", no_args_is_help=True)
+merchant_app = typer.Typer(help="商户别名与自动分类", no_args_is_help=True)
 category_app = typer.Typer(help="分类管理", no_args_is_help=True)
 account_app = typer.Typer(help="账户管理", no_args_is_help=True)
 asset_app = typer.Typer(help="资产管理", no_args_is_help=True)
@@ -83,6 +85,7 @@ db_app = typer.Typer(help="数据库与配置", no_args_is_help=True)
 
 for sub, name in (
     (tx_app, "tx"),
+    (merchant_app, "merchant"),
     (category_app, "category"),
     (account_app, "account"),
     (asset_app, "asset"),
@@ -677,6 +680,7 @@ def tx_fix(
     txn_id: str = typer.Argument(...),
     category: str = typer.Option(..., "--category", help="分类名称/ID/slug"),
     rule: bool = typer.Option(False, "--rule", help="沉淀关键词规则"),
+    no_learn: bool = typer.Option(False, "--no-learn", help="不学习商户别名"),
 ) -> None:
     """修正交易分类。"""
     state: CliState = ctx.obj
@@ -686,7 +690,10 @@ def tx_fix(
         with db.session() as session:
             category_row = _find_category(session, category)
             txn = TransactionService(session, settings).categorize(
-                txn_id, category_row.id, create_rule=rule
+                txn_id,
+                category_row.id,
+                create_rule=rule,
+                learn_merchant=not no_learn,
             )
             _emit(state, {"id": txn.id, "category": category_row.name, "status": txn.status})
 
@@ -831,6 +838,93 @@ def category_list(
                 for c in TransactionService(session, settings).list_categories(kind=kind)
             ]
         _emit(state, rows, title="分类")
+
+
+# ---------------------------------------------------------------------------
+# merchants
+# ---------------------------------------------------------------------------
+@merchant_app.command("list")
+def merchant_list(ctx: typer.Context) -> None:
+    """列出已学习的商户别名与对应分类。"""
+    state: CliState = ctx.obj
+    with friendly_errors():
+        db = _db(state)
+        with db.session() as session:
+            rows = []
+            for alias in list_aliases(session, _household_id(session)):
+                category = (
+                    session.get(TransactionCategory, alias.category_id)
+                    if alias.category_id
+                    else None
+                )
+                rows.append(
+                    {
+                        "pattern": alias.pattern,
+                        "canonical": alias.canonical_name,
+                        "category": category.name if category else "",
+                        "hits": alias.hit_count,
+                        "source": alias.source,
+                        "id": alias.id,
+                    }
+                )
+        _emit(state, rows, title="商户别名")
+
+
+@merchant_app.command("add")
+def merchant_add(
+    ctx: typer.Context,
+    raw: str = typer.Argument(..., help="原始商户名，如 财付通-美团外卖（上海店）"),
+    alias: Optional[str] = typer.Option(None, "--alias", help="归一化后的商户名"),
+    category: Optional[str] = typer.Option(None, "--category", help="默认分类"),
+) -> None:
+    """手工新增/修正商户别名。"""
+    state: CliState = ctx.obj
+    with friendly_errors():
+        settings = _settings(state)
+        db = _db(state)
+        with db.session() as session:
+            category_row = _find_category(session, category) if category else None
+            learned = TransactionService(session, settings).learn_merchant(
+                raw,
+                category_id=category_row.id if category_row else None,
+                canonical=alias,
+            )
+            if learned is None:
+                raise ValidationError("该商户名过于通用，未学习；请提供更具体的商户名。")
+            _emit(
+                state,
+                {
+                    "id": learned.id,
+                    "pattern": learned.pattern,
+                    "canonical": learned.canonical_name,
+                    "category": category_row.name if category_row else None,
+                },
+            )
+
+
+@merchant_app.command("resolve")
+def merchant_resolve(ctx: typer.Context, raw: str = typer.Argument(...)) -> None:
+    """查看一个商户名会归一化成什么、命中哪个别名。"""
+    state: CliState = ctx.obj
+    with friendly_errors():
+        db = _db(state)
+        with db.session() as session:
+            matched = find_alias(session, _household_id(session), raw)
+            category = (
+                session.get(TransactionCategory, matched.category_id)
+                if matched and matched.category_id
+                else None
+            )
+            _emit(
+                state,
+                {
+                    "input": raw,
+                    "normalized": normalize_merchant(raw),
+                    "canonical": matched.canonical_name if matched else None,
+                    "category": category.name if category else None,
+                    "alias_id": matched.id if matched else None,
+                },
+            )
 
 
 # ---------------------------------------------------------------------------
