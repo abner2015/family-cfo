@@ -24,7 +24,13 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 @pytest.fixture()
-def cli(tmp_path: Path):
+def cli(tmp_path: Path, monkeypatch):
+    # 宿主进程（Hermes 运行时）会把 FAMILY_CFO_* 注入 os.environ，
+    # 其中含生产飞书凭据。不清掉的话，隔离测试读到真实配置，
+    # test_cli_doctor 里「feishu_configured is False」永远不成立。
+    for key in list(os.environ):
+        if key.startswith("FAMILY_CFO_"):
+            monkeypatch.delenv(key, raising=False)
     runner = CliRunner()
 
     def invoke(*args: str):

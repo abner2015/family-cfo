@@ -80,7 +80,16 @@ def test_recent_months_trend(session, settings):
     answer = answer_question("最近 3 个月消费趋势", session, settings)
     assert answer.intent == "spending_trend"
     assert len(answer.details) == 3
-    assert [d["period"] for d in answer.details] == ["2026-09", "2026-10", "2026-11"]
+    # 「最近 3 个月」随当前月份右移，断言按当前时间推导，避免过期。
+    current = date.today()
+    expected = []
+    year, month = current.year, current.month
+    for _ in range(3):
+        expected.append(f"{year:04d}-{month:02d}")
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    assert [d["period"] for d in answer.details] == list(reversed(expected))
 
 
 def test_emergency_fund_question(session, settings):

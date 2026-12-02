@@ -33,15 +33,14 @@ def find_project_root(start: Path | None = None) -> Path:
     """Locate the project root (contains pyproject.toml) without hardcoding."""
     env_root = os.environ.get(f"{ENV_PREFIX}ROOT")
     if not env_root:
-        # .env 里也可能有 FAMILY_CFO_ROOT —— 只查 os.environ 会漏掉，
-        # 导致裸跑（未经包装器）时退化成 cwd。
-        dotenv = _dotenv_candidates(start or Path.cwd())
-        for candidate in dotenv:
-            if candidate.exists():
-                value = dotenv_values(candidate).get(f"{ENV_PREFIX}ROOT")
-                if value:
-                    env_root = value
-                    break
+        # 只查 start 目录**本身**的 .env，绝不向上遍历。
+        # 向上遍历会跨到宿主目录（如 /opt/data/.env），把生产配置漏进
+        # 测试沙箱，导致 test_cli_doctor 这类隔离测试读到真实的飞书凭据。
+        dotenv = (start or Path.cwd()).resolve() / ".env"
+        if dotenv.exists():
+            value = dotenv_values(dotenv).get(f"{ENV_PREFIX}ROOT")
+            if value:
+                env_root = value
     if env_root:
         return Path(env_root).expanduser().resolve()
     cur = (start or Path.cwd()).resolve()
@@ -50,16 +49,6 @@ def find_project_root(start: Path | None = None) -> Path:
             return candidate
     return cur
 
-
-def _dotenv_candidates(start: Path) -> list[Path]:
-    """候选 .env 路径：从 start 向上找，以及当前工作目录。"""
-    out: list[Path] = []
-    cur = start.resolve()
-    for candidate in [cur, *cur.parents]:
-        p = candidate / ".env"
-        if p not in out:
-            out.append(p)
-    return out
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -172,7 +161,8 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def _resolve_path(root: Path, value: str | os.PathLike[str]) -> Path:
-    path = Path(str(value)).expanduser()
+    raw = os.path.expandvars(str(value))
+    path = Path(raw).expanduser()
     return path if path.is_absolute() else (root / path).resolve()
 
 
